@@ -107,11 +107,13 @@
     const unique = [...new Set(matches.map(x => x.translation).filter(Boolean))];
     return unique.slice(0, 8);
   }
-  function renderResult(entry, translations, query) {
+  function renderResult(entry, translations, query, translationNote = "") {
     const entries = entry.entries || [];
     const senses = entries.flatMap(e => (e.partsOfSpeech || []).map(p => ({ pos:p.partOfSpeech, senses:p.senses || [], relations:p.relations || {} })));
     const uk = audioFor(entry, "UK"), us = audioFor(entry, "US");
-    const trans = translations.length ? translations.map(esc).join("、") : "此詞條目前沒有可用的繁體中文對應資料；以下提供英文釋義與例句。";
+    const trans = translations.length
+      ? `${translations.map(esc).join("、")}${translationNote ? `<br><small>${esc(translationNote)}</small>` : ""}`
+      : "目前無法取得中文翻譯；以下提供英文釋義與例句。";
     let html = `<div class="result-head"><div><h2 class="word-title">${esc(query)}</h2><div class="result-meta">詞典查詢結果 · ${entries.length} 個詞條</div></div><span class="tag">已自動儲存</span></div>
       <div class="pron-grid">
         <div class="pron-card"><strong>🇬🇧 英式發音</strong><div class="ipa">${esc(ipaFor(entry,"UK"))}</div>${uk ? `<button class="play-btn" data-audio="${esc(uk.mp3Url)}" type="button">▶ 播放英式</button>` : '<span class="result-meta">目前沒有英式音檔</span>'}</div>
@@ -167,11 +169,35 @@
       if (!wordRes.ok) throw new Error(`詞典服務暫時無法使用（HTTP ${wordRes.status}）。`);
       const wordData = await wordRes.json();
       let translations = [];
+      let translationNote = "";
       if (transRes && transRes.ok) {
         const tData = await transRes.json();
         translations = translationFor(tData);
       }
-      renderResult(wordData, translations, query);
+
+      // 若 Wiktionary 沒有繁體中文翻譯，改用 MyMemory 作為備援。
+      // 這只傳送目前查詢的字詞，不會傳送使用者的清單或收藏資料。
+      if (!translations.length) {
+        try {
+          const fallbackUrl = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(query)}&langpair=en%7Czh-TW`;
+          const fallbackRes = await fetch(fallbackUrl, {
+            method: "GET",
+            headers: { "Accept": "application/json" },
+            cache: "no-store"
+          });
+          if (fallbackRes.ok) {
+            const fallbackData = await fallbackRes.json();
+            const fallbackText = clean(fallbackData?.responseData?.translatedText);
+            if (Number(fallbackData?.responseStatus) === 200 && fallbackText) {
+              translations = [fallbackText];
+              translationNote = "自動翻譯備援（MyMemory），建議搭配英文釋義確認語境。";
+            }
+          }
+        } catch {
+          // 備援翻譯失敗時，仍正常顯示詞典的英文內容。
+        }
+      }
+      renderResult(wordData, translations, query, translationNote);
     } catch (err) {
       showError(err.message || "查詢失敗，請確認網路連線後重試。");
     } finally {

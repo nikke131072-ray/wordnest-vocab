@@ -17,6 +17,7 @@ WordNest 英文單字本 — Windows + iPhone 安裝說明
 --------------------
 - 本專案沒有登入、密碼、追蹤碼、廣告、分析服務或第三方 JavaScript 套件。
 - 只有你按下查詢時，輸入的英文單字／片語會送到 Open Dictionary API 查詢。
+- 若詞典沒有繁體中文翻譯，系統會再將該字詞送到 MyMemory 作為自動翻譯備援；自動翻譯可能不完全符合語境。
 - 清單名稱與收藏項目只存在你目前瀏覽器的 IndexedDB，不會送到詞典 API。
 - 詞典服務會收到查詢字詞及一般網路連線資訊（例如 IP）；請勿輸入密碼、個資或機密內容。
 - 第三方 API 是免費公開服務，服務可用性、資料完整度與政策由服務提供者決定。
@@ -45,5 +46,6 @@ PWA 安裝到 iPhone 主畫面需要 HTTPS 網址。最簡單的方式是使用�
 資料來源與授權
 --------------
 Open Dictionary API: https://opendictionary.dev/docs/
+MyMemory Translation API: https://mymemory.translated.net/doc/spec.php
 詞典資料來自 Wiktionary，依 CC BY-SA 4.0 授權；音檔依個別檔案授權。
-API 無需金鑰，服務方公布的公平使用限制請以其文件為準。
+翻譯備援由 MyMemory 提供，可能受服務額度、可用性及翻譯品質影響。
