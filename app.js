@@ -71,13 +71,13 @@
     }
     host.innerHTML = list.items.slice().reverse().map(item => `
       <article class="saved-item">
-        <div><div class="word">${esc(item.word)}</div><div class="date">${new Date(item.addedAt).toLocaleDateString("zh-TW")}</div></div>
-        <div class="item-actions">
-          <button class="small-btn open-item" data-word="${esc(item.word)}" type="button">查看</button>
-          <button class="small-btn danger remove-item" data-id="${esc(item.id)}" type="button">移除</button>
-        </div>
+        <button class="saved-open" data-word="${esc(item.word)}" type="button" aria-label="開啟 ${esc(item.word)}"><span class="word">${esc(item.word)}</span><span class="date">${new Date(item.addedAt).toLocaleDateString("zh-TW")}</span></button>
+        <button class="small-btn danger remove-item" data-id="${esc(item.id)}" type="button">移除</button>
       </article>`).join("");
-    host.querySelectorAll(".open-item").forEach(b => b.addEventListener("click", () => lookup(b.dataset.word, false)));
+    host.querySelectorAll(".saved-open").forEach(b => b.addEventListener("click", () => {
+      lookup(b.dataset.word, false);
+      $("result").scrollIntoView({block:"start",behavior:window.matchMedia?.("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"});
+    }));
     host.querySelectorAll(".remove-item").forEach(b => b.addEventListener("click", async () => {
       const list = activeList();
       list.items = list.items.filter(x => x.id !== b.dataset.id);
@@ -166,24 +166,56 @@
     const credits=records.filter((r,i,a)=>a.findIndex(x=>x.source===r.source&&x.link===r.link&&x.author===r.author)===i).map(r=>`<span>${r.link?`<a href="${esc(r.link)}" target="_blank" rel="noopener noreferrer">${esc(r.source)}</a>`:esc(r.source)}${r.author?` · ${esc(r.author)}`:""}${r.license?` · ${esc(r.license)}`:""}</span>`).join("<br>");
     return `<div class="pron-card"><div class="pron-label"><strong>${name}</strong><button class="play-btn" data-accent="${accent}" type="button" aria-label="播放${name.slice(5)}" title="播放發音">${speakerIcon}</button></div><div class="ipa" dir="ltr">${esc(ipaFor(entry,accent))}</div><div class="audio-status" id="audio-${accent}" role="status">${records.length?"詞典錄音優先":"無對應錄音 · 系統語音"}</div>${records.length?`<button class="speech-btn" data-accent="${accent}" type="button">系統語音備援</button><div class="audio-credit">${credits}</div>`:""}</div>`;
   }
+  const posLabels={verb:"動詞",noun:"名詞",adjective:"形容詞",adverb:"副詞",pronoun:"代名詞",preposition:"介系詞",conjunction:"連接詞",interjection:"感嘆詞",determiner:"限定詞",numeral:"數詞",particle:"助詞",phrase:"片語",proper_noun:"專有名詞","proper noun":"專有名詞",unknown:"其他"};
+  const posLabel = pos => posLabels[pos] || pos || "其他";
+  const han = s => Array.from(clean(s),c=>window.wordnestHanMap?.[c] || c).join("");
+  // A Chinese script check alone is insufficient: reject all dialect language metadata first.
+  function isMandarin(t) {
+    const code=clean(t.languageCode).toLowerCase().replace(/_/g,"-");
+    const name=clean(t.language).toLowerCase().replace(/\s+/g," ");
+    const codes=new Set(["zh","cmn","zh-tw","zh-hant","zh-hant-tw","zh-cn","zh-hans","cmn-hant","cmn-hans"]);
+    const names=new Set(["chinese","mandarin","mandarin chinese","standard chinese","standard mandarin","traditional chinese","simplified chinese","chinese (mandarin)","chinese (traditional)","chinese (simplified)"]);
+    return (code?codes.has(code):names.has(name)) && (!name || names.has(name));
+  }
+  const rareLabel=/\b(?:archaic|obsolete|dated|rare|dialectal|dialect|literary|cantonese|hokkien|min nan|hakka|classical|cricket|baseball|heraldry|falconry|nautical|slang)\b/i;
+  function conciseTerms(raw) {
+    const text=clean(raw).normalize("NFC").replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g,"");
+    // Reject an entire foreign-script segment rather than stripping its letters.
+    return [...new Set(text.split(/[\/／、，,；;\n]+/).map(x=>han(x).replace(/^[\s。]+|[\s。]+$/g,"")).filter(x=>
+      x && Array.from(x).length<=18 && /\p{Script=Han}/u.test(x) && /^[\p{Script=Han}（()·・\s]+$/u.test(x) && !/[\u3400-\u4dbf\u{20000}-\u{323af}]/u.test(x)
+    ))];
+  }
   function translationFor(data) {
-    const matches = (data.translations || []).filter(t =>
-      ["zh", "zh-tw", "zh-hant"].includes(String(t.languageCode || "").toLowerCase())
-      || String(t.language || "").toLowerCase().includes("chinese"));
-    const unique = [...new Set(matches.map(x => x.translation).filter(Boolean))];
-    return unique.slice(0, 8);
+    const groups=new Map();
+    for(const t of (Array.isArray(data?.translations)?data.translations:[])) {
+      if(!isMandarin(t) || rareLabel.test([...(Array.isArray(t.tags)?t.tags:[]),t.sense,t.qualifier].join(" ")))continue;
+      const terms=conciseTerms(t.translation); if(!terms.length)continue;
+      const pos=clean(t.partOfSpeech).toLowerCase() || "unknown", sense=clean(t.sense);
+      const key=pos+"\u0000"+sense.toLowerCase();
+      if(!groups.has(key))groups.set(key,{pos,sense,terms:[],source:"dictionary"});
+      const g=groups.get(key);
+      g.terms=[...new Set([...g.terms,...terms])].slice(0,5);
+    }
+    // Merge only identical Chinese meanings within the same part of speech, not unrelated senses.
+    const seen=new Set();
+    return [...groups.values()].filter(g=>{const k=g.pos+"\u0000"+g.terms.slice().sort().join("、");if(seen.has(k))return false;seen.add(k);return true;});
+  }
+  function meaningMarkup(groups) {
+    const manual=state.currentItem?.manualMeanings;
+    if(Array.isArray(manual)&&manual.length)return `<ol class="meaning-list">${manual.map(t=>`<li>${esc(t)}</li>`).join("")}</ol>`;
+    if(!groups.length)return '<p class="hint">目前沒有取得符合篩選條件的中文詞義，可參考下方英文釋義或自行補充。</p>';
+    const buckets=new Map();for(const g of groups){if(!buckets.has(g.pos))buckets.set(g.pos,[]);buckets.get(g.pos).push(g);}
+    return [...buckets].map(([pos,rows])=>`<div class="meaning-group"><h4>${esc(posLabel(pos))}</h4><ol class="meaning-list">${rows.map(g=>`<li><span>${g.terms.map(esc).join("、")}</span>${g.sense?`<small lang="en">${esc(g.sense)}</small>`:""}${g.source==="machine"?'<small>自動翻譯參考</small>':""}</li>`).join("")}</ol></div>`).join("");
   }
   function renderResult(entry, translations, query) {
     const entries = entry.entries || [];
     const senses = entries.flatMap(e => (e.partsOfSpeech || []).map(p => ({ pos:p.partOfSpeech, senses:p.senses || [], relations:p.relations || {} })));
-    const trans = translations.length
-      ? translations.map(esc).join("、")
-      : "目前無法取得中文翻譯；以下提供英文釋義與例句。";
+    state.currentMeanings=translations;
     let html = `<div class="result-head"><div><h2 class="word-title">${esc(query)}</h2><div class="result-meta">詞典查詢結果 · ${entries.length} 個詞條</div></div><span class="tag">已自動儲存</span></div>
       <div class="pron-grid">
         ${pronunciationCard(entry,"UK")}${pronunciationCard(entry,"US")}
       </div>
-      <div class="translation"><strong>中文意思／翻譯</strong><br>${trans}</div>`;
+      <div class="translation"><div class="section-heading meaning-heading"><strong>中文意思</strong>${state.currentItem?'<button id="editMeanings" class="small-btn" type="button">編輯</button>':""}</div><div id="meaningContent">${meaningMarkup(translations)}</div></div>`;
     if (!senses.length) html += '<p class="hint">沒有找到可顯示的詞性與釋義。</p>';
     senses.forEach(group => {
       html += `<div class="meaning"><h4>${esc(group.pos || "詞性未標示")}</h4>`;
@@ -192,7 +224,7 @@
         (s.tags || []).slice(0,4).forEach(t => html += `<span class="tag">${esc(t)}</span>`);
         (s.examples || []).slice(0,3).forEach(ex => {
           const text = typeof ex === "string" ? ex : ex.text;
-          if (text) html += `<div class="example">${esc(text)}${ex.translation ? `<small>${esc(ex.translation)}</small>` : ""}</div>`;
+          if (text) html += `<div class="example">${esc(text)}${ex.translation && /\p{Script=Han}/u.test(ex.translation) && !/[\p{Script=Cyrillic}\p{Script=Arabic}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(ex.translation) ? `<small>${esc(han(ex.translation))}</small>` : ""}</div>`;
         });
       });
       const synonyms = (group.relations.synonyms || []).slice(0,8).map(x => typeof x === "string" ? x : x.word).filter(Boolean);
@@ -206,6 +238,7 @@
     $("result").innerHTML = html;
     $("result").classList.remove("hidden");
     renderCollocations();
+    if($("editMeanings"))$("editMeanings").onclick=()=>openMeaningsEditor();
     $("result").querySelectorAll(".play-btn,.speech-btn").forEach(btn => btn.addEventListener("click", () => {
       playPronunciation(entry,query,btn.dataset.accent,$("audio-"+btn.dataset.accent),btn.classList.contains("speech-btn"));
     }));
@@ -232,13 +265,13 @@
     if (translationCache.has(text)) return translationCache.get(text);
     try {
       const data = await json(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=en%7Czh-TW`);
-      const result = clean(data.responseData?.translatedText);
-      if (Number(data.responseStatus) !== 200 || !/[\u3400-\u9fff]/.test(result) || /MYMEMORY WARNING/i.test(result)) return "";
+      const result = han(data.responseData?.translatedText);
+      if (Number(data.responseStatus) !== 200 || !/\p{Script=Han}/u.test(result) || /MYMEMORY WARNING|QUERY LENGTH LIMIT|INVALID LANGUAGE/i.test(result) || /[\p{Script=Cyrillic}\p{Script=Arabic}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(result)) return "";
       translationCache.set(text,result); return result;
     } catch { return ""; }
   }
   function dictionaryExamples(entry) {
-    return (entry?.entries || []).flatMap(e=>(e.partsOfSpeech || []).flatMap(p=>(p.senses || []).flatMap(s=>s.examples || []))).map(e=>({en:typeof e === "string" ? e : clean(e.text),zh:typeof e === "object" && /[\u3400-\u9fff]/.test(e.translation || "") ? e.translation : "",type:e.type,source:"Wiktionary"})).filter(e=>e.en);
+    return (entry?.entries || []).flatMap(e=>(e.partsOfSpeech || []).flatMap(p=>(p.senses || []).flatMap(s=>s.examples || []))).map(e=>({en:typeof e === "string" ? e : clean(e.text),zh:typeof e === "object" && /[\u3400-\u9fff]/.test(e.translation || "") ? han(e.translation) : "",type:e.type,source:"Wiktionary"})).filter(e=>e.en);
   }
   async function exampleFor(phrase, previous=[]) {
     const candidates = dictionaryExamples(state.currentEntry).filter(e=>includesPhrase(e.en,phrase) && !previous.some(x=>normalize(x.en)===normalize(e.en)) && e.type !== "collocation");
@@ -288,12 +321,13 @@
         if (lookupId!==state.lookupId) return;
         state.currentEntry.audioFallback=Array.isArray(secondary)?secondary.flatMap(e=>e.phonetics || []):[];
       }
-      const definitions=(state.currentEntry.entries || []).flatMap(e=>(e.partsOfSpeech || []).flatMap(p=>(p.senses || []).map(s=>clean(s.definition)))).filter(Boolean);
-      const translations=transData ? translationFor(transData) : [];
-      const extra=await Promise.all([...new Set(definitions)].slice(0,6).map(translate));
-      if (lookupId!==state.lookupId) return;
-      let meanings=[...new Set([...translations,...extra.filter(Boolean)])];
-      if (!meanings.length) { const fallback=await translate(query); if (fallback) meanings=[fallback]; }
+      let meanings=translationFor(transData);
+      // Do not blend machine-translated English definitions into the headword meanings.
+      // A short standalone translation is a last resort, clearly distinguished from dictionary data.
+      if(!meanings.length) {
+        const terms=conciseTerms(await translate(query));
+        if(terms.length)meanings=[{pos:"unknown",sense:"",terms,source:"machine"}];
+      }
       if (lookupId!==state.lookupId) return;
       if (item && !Array.isArray(item.collocations)) {
         item.collocations=defaultRows(state.currentEntry,query);
@@ -364,6 +398,25 @@
     editor.item.collocations=rows.some(r=>r.id===row.id)?rows.map(r=>r.id===row.id?row:r):[...rows,row];
     try{await saveData();$("collocationDialog").close();renderCollocations();}catch{editor.item.collocations=rows;$("editorStatus").textContent="儲存失敗，請重試。";}
   });
+
+  let meaningEditorItem=null;
+  function openMeaningsEditor(){
+    meaningEditorItem=state.currentItem;if(!meaningEditorItem)return;
+    $("meaningInput").value=(meaningEditorItem.manualMeanings?.length?meaningEditorItem.manualMeanings:(state.currentMeanings || []).map(g=>`${posLabel(g.pos)}：${g.terms.join("、")}`)).join("\n");
+    $("meaningEditorStatus").textContent="";$("meaningDialog").showModal();$("meaningInput").focus();
+  }
+  async function saveMeanings(reset=false){
+    const item=meaningEditorItem;if(!item)return;
+    const previous=item.manualMeanings;
+    const lines=[...new Set($("meaningInput").value.split(/\r?\n/).map(clean).filter(Boolean))];
+    if(!reset && !lines.length){$("meaningEditorStatus").textContent="請輸入詞義，或選擇恢復詞典資料。";return;}
+    if(reset)delete item.manualMeanings;else item.manualMeanings=lines;
+    try{await saveData();$("meaningDialog").close();if(state.currentItem===item&&$("meaningContent"))$("meaningContent").innerHTML=meaningMarkup(state.currentMeanings || []);}
+    catch{if(previous===undefined)delete item.manualMeanings;else item.manualMeanings=previous;$("meaningEditorStatus").textContent="儲存失敗，請重試。";}
+  }
+  $("meaningForm").addEventListener("submit",e=>{e.preventDefault();saveMeanings();});
+  $("cancelMeanings").onclick=()=>$("meaningDialog").close();
+  $("resetMeanings").onclick=()=>saveMeanings(true);
 
   function openListDialog(mode) {
     state.dialogMode = mode;

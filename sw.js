@@ -1,5 +1,5 @@
-const CACHE = "wordnest-shell-v4";
-const CORE = ["./", "./index.html", "./styles.css", "./app.js", "./manifest.webmanifest", "./icons/icon-192.png", "./icons/icon-512.png"];
+const CACHE = "wordnest-shell-v5";
+const CORE = ["./", "./index.html", "./styles.css", "./app.js", "./han-conversion.js", "./manifest.webmanifest", "./icons/icon-192.png", "./icons/icon-512.png"];
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(CORE)));
   self.skipWaiting();

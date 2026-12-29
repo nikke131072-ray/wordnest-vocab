@@ -14,7 +14,7 @@
   <header class="topbar">
     <div>
       <p class="eyebrow">PERSONAL VOCABULARY</p>
-      <h1>WordNest <span>英文單字本 · v4</span></h1>
+      <h1>WordNest <span>英文單字本 · v5</span></h1>
     </div>
     <button id="installHint" class="icon-btn" type="button" aria-label="安裝說明" title="安裝到主畫面">＋</button>
   </header>
@@ -90,6 +90,17 @@
       <div class="dialog-actions"><button id="cancelCollocation" class="small-btn" type="button">取消</button><button id="saveCollocation" class="primary-btn" type="submit">儲存</button></div>
     </form>
   </dialog>
+  <dialog id="meaningDialog">
+    <form id="meaningForm">
+      <h3>編輯中文詞義</h3>
+      <label for="meaningInput">每行一個義項，可自行加入詞性及語境。</label>
+      <textarea id="meaningInput" rows="8" maxlength="6000" required></textarea>
+      <p class="hint">自訂詞義儲存在本機，重新查詢不會覆蓋。</p>
+      <p id="meaningEditorStatus" class="hint" role="status"></p>
+      <div class="dialog-actions"><button id="resetMeanings" class="small-btn" type="button">恢復詞典資料</button><button id="cancelMeanings" class="small-btn" type="button">取消</button><button class="primary-btn" type="submit">儲存</button></div>
+    </form>
+  </dialog>
+  <script src="./han-conversion.js" defer></script>
   <script src="./app.js" defer></script>
 </body>
 </html>
