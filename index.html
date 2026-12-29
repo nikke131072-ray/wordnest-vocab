@@ -14,7 +14,7 @@
   <header class="topbar">
     <div>
       <p class="eyebrow">PERSONAL VOCABULARY</p>
-      <h1>WordNest <span>英文單字本</span></h1>
+      <h1>WordNest <span>英文單字本 · v4</span></h1>
     </div>
     <button id="installHint" class="icon-btn" type="button" aria-label="安裝說明" title="安裝到主畫面">＋</button>
   </header>
@@ -23,7 +23,7 @@
     <section class="search-panel">
       <label for="query">輸入英文單字或片語</label>
       <form id="searchForm" class="search-row">
-        <input id="query" type="search" maxlength="100" placeholder="例如：sustainable / take into account" autocomplete="off" required>
+        <input id="query" type="search" maxlength="100" placeholder="輸入英文單字或片語" autocomplete="off" required>
         <button id="searchButton" type="submit">查詢</button>
       </form>
       <p class="hint">查詢時會自動加入目前選取的單字清單；相同項目不會重複新增。</p>
@@ -57,7 +57,7 @@
   <dialog id="listDialog">
     <form method="dialog" id="listDialogForm">
       <h3 id="dialogTitle">新建清單</h3>
-      <input id="listNameInput" maxlength="40" placeholder="例如：PTE Academic" required>
+      <input id="listNameInput" maxlength="40" placeholder="輸入清單名稱" required>
       <div class="dialog-actions">
         <button class="small-btn" value="cancel">取消</button>
         <button id="confirmListButton" class="primary-btn" value="confirm">確認</button>
@@ -78,6 +78,18 @@
     </form>
   </dialog>
 
+  <dialog id="collocationDialog">
+    <form id="collocationForm">
+      <h3 id="collocationTitle">新增搭配詞</h3>
+      <label>英文搭配詞<input id="phraseInput" required maxlength="150" placeholder="輸入英文搭配詞" autocomplete="off"></label>
+      <label>中文意思<input id="phraseZh" maxlength="250" placeholder="可自行修改"></label>
+      <div id="editorExamples"></div>
+      <div class="editor-actions"><button id="autoExample" type="button" class="secondary-btn">自動取得例句</button><button id="manualExample" type="button" class="small-btn">＋ 自填例句</button></div>
+      <p class="hint" id="editorStatus" role="status"></p>
+      <p class="hint">自動取得時，搭配詞可能傳給 Tatoeba，翻譯內容可能傳給 MyMemory；請勿輸入私人或機密資料。</p>
+      <div class="dialog-actions"><button id="cancelCollocation" class="small-btn" type="button">取消</button><button id="saveCollocation" class="primary-btn" type="submit">儲存</button></div>
+    </form>
+  </dialog>
   <script src="./app.js" defer></script>
 </body>
 </html>
