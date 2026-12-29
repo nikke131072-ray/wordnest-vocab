@@ -91,8 +91,8 @@
   }
   // Only accept explicit accent metadata or clearly tagged recording filenames.
   function accentMatches(item, accent) {
-    const labels = [...(item.accents || []), ...(item.tags || [])].map(x=>String(x).toLowerCase().replace(/[-_]/g," ").trim());
-    const names = accent === "UK" ? ["uk","gb","en gb","british","british english","received pronunciation","rp","general british","england","united kingdom"] : ["us","usa","en us","american","american english","general american","united states"];
+    const labels = [...(item.accents || []), ...(item.tags || [])].flatMap(x=>String(x).toLowerCase().replace(/[-_]/g," ").split(/[,;、]/).map(t=>t.trim()));
+    const names = accent === "UK" ? ["uk","gb","en gb","british","british english","received pronunciation","rp","general british","standard southern british","london","england","united kingdom"] : ["us","usa","en us","american","american english","general american","united states"];
     if (labels.some(x=>names.includes(x))) return true;
     const file = String(item.file || item.audio || item.mp3Url || item.oggUrl || "").split("/").pop().toLowerCase();
     return accent === "UK" ? /(?:^|[-_])(?:uk|gb)(?:[-_.]|$)/.test(file) : /(?:^|[-_])(?:us|usa)(?:[-_.]|$)/.test(file);
@@ -107,11 +107,21 @@
     const secondary=(entry.audioFallback || []).filter(a=>accentMatches(a,accent)).map(a=>({url:safeUrl(a.audio,audioHosts),source:"Free Dictionary API",license:a.license?.name,link:safeUrl(a.sourceUrl,["commons.wikimedia.org"])}));
     return [...new Map([...primary,...secondary].filter(a=>a.url).map(a=>[a.url,a])).values()];
   }
+  // IPA is phonetic notation, never reverse its characters based on spelling.
+  function normalizeIPA(raw) {
+    const text=clean(raw).normalize("NFC").replace(/[\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, "");
+    const body=text.replace(/^[/\[]|[/\]]$/g, "").trim();
+    if(!body || body.length>120 || !/^[\p{Script=Latin}\p{Script=Greek}\p{M}\s.ˈˌːˑʰʷʲ˞ʼʔ‿͡\-]+$/u.test(body))return "";
+    return "/"+body+"/";
+  }
   function ipaFor(entry, accent) {
+    const direct=(entry.wikiIPA || []).filter(x=>accentMatches(x,accent)).map(x=>normalizeIPA(x.ipa)).find(Boolean);
+    if(direct)return {text:direct,source:"英文維基詞典原文"};
+    const backup=(entry.audioFallback || []).filter(x=>accentMatches(x,accent)).map(x=>normalizeIPA(x.text)).find(Boolean);
+    if(backup)return {text:backup,source:"Free Dictionary API"};
     const all=(entry.entries || []).flatMap(e=>e.pronunciations || []);
-    const p=all.find(x=>accentMatches(x,accent)&&x.ipa);
-    const backup=(entry.audioFallback || []).find(x=>accentMatches(x,accent)&&x.text);
-    return clean(p?.ipa || backup?.text || "暫無該口音音標").replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "");
+    const primary=all.filter(x=>accentMatches(x,accent)).map(x=>normalizeIPA(x.ipa)).find(Boolean);
+    return {text:primary || "",source:primary?"Open Dictionary API（未交叉核對）":""};
   }
   const speakerIcon='<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>';
   let audioPlayer=null, speech=null, playToken=0, currentStatus=null;
@@ -162,9 +172,10 @@
     next();
   }
   function pronunciationCard(entry,accent) {
+    const ipa=ipaFor(entry,accent);
     const name=accent==="UK"?"🇬🇧 英式發音":"🇺🇸 美式發音", records=recordingsFor(entry,accent);
     const credits=records.filter((r,i,a)=>a.findIndex(x=>x.source===r.source&&x.link===r.link&&x.author===r.author)===i).map(r=>`<span>${r.link?`<a href="${esc(r.link)}" target="_blank" rel="noopener noreferrer">${esc(r.source)}</a>`:esc(r.source)}${r.author?` · ${esc(r.author)}`:""}${r.license?` · ${esc(r.license)}`:""}</span>`).join("<br>");
-    return `<div class="pron-card"><div class="pron-label"><strong>${name}</strong><button class="play-btn" data-accent="${accent}" type="button" aria-label="播放${name.slice(5)}" title="播放發音">${speakerIcon}</button></div><div class="ipa" dir="ltr">${esc(ipaFor(entry,accent))}</div><div class="audio-status" id="audio-${accent}" role="status">${records.length?"詞典錄音優先":"無對應錄音 · 系統語音"}</div>${records.length?`<button class="speech-btn" data-accent="${accent}" type="button">系統語音備援</button><div class="audio-credit">${credits}</div>`:""}</div>`;
+    return `<div class="pron-card"><div class="pron-label"><strong>${name}</strong><button class="play-btn" data-accent="${accent}" type="button" aria-label="播放${name.slice(5)}" title="播放發音">${speakerIcon}</button></div><div class="ipa" dir="ltr">${ipa.text?`<bdo dir="ltr" lang="en-fonipa">${esc(ipa.text)}</bdo>`:`<span lang="zh-Hant">暫無該口音音標</span>`}</div>${ipa.source?`<div class="ipa-source">${esc(ipa.source)}</div>`:""}<div class="audio-status" id="audio-${accent}" role="status">${records.length?"詞典錄音優先":"無對應錄音 · 系統語音"}</div>${records.length?`<button class="speech-btn" data-accent="${accent}" type="button">系統語音備援</button><div class="audio-credit">${credits}</div>`:""}</div>`;
   }
   const posLabels={verb:"動詞",noun:"名詞",adjective:"形容詞",adverb:"副詞",pronoun:"代名詞",preposition:"介系詞",conjunction:"連接詞",interjection:"感嘆詞",determiner:"限定詞",numeral:"數詞",particle:"助詞",phrase:"片語",proper_noun:"專有名詞","proper noun":"專有名詞",unknown:"其他"};
   const posLabel = pos => posLabels[pos] || pos || "其他";
@@ -200,12 +211,50 @@
     const seen=new Set();
     return [...groups.values()].filter(g=>{const k=g.pos+"\u0000"+g.terms.slice().sort().join("、");if(seen.has(k))return false;seen.add(k);return true;});
   }
+  function mergeMeanings(...sets){
+    const seen=new Set();const out=[];
+    for(const g of sets.flat()){
+      const terms=g.terms.filter(t=>{const key=g.pos+"\0"+t;if(seen.has(key))return false;seen.add(key);return true;});
+      if(terms.length)out.push({...g,terms});
+    }return out;
+  }
+  function senseCandidates(entry){
+    const seen=new Set();const out=[];
+    for(const e of entry.entries || [])for(const p of e.partsOfSpeech || [])for(const sense of p.senses || []){
+      const definition=clean(sense.definition);const pos=clean(p.partOfSpeech)||"unknown";
+      if(!definition || rareLabel.test((sense.tags||[]).join(" ")) || new TextEncoder().encode(definition).length>450)continue;
+      const key=pos+"\0"+definition.toLowerCase();if(seen.has(key))continue;seen.add(key);
+      out.push({pos,definition});
+    }
+    // Keep multiple senses, even if a headword translation already exists. Round-robin by POS.
+    const byPos=new Map();for(const r of out){if(!byPos.has(r.pos))byPos.set(r.pos,[]);byPos.get(r.pos).push(r);}
+    const ordered=[];while([...byPos.values()].some(a=>a.length)){for(const a of byPos.values())if(a.length)ordered.push(a.shift());}
+    return ordered;
+  }
+  async function contextualMeanings(entry,onBatch,isCurrent){
+    const candidates=senseCandidates(entry);let done=0;
+    for(let i=0;i<Math.min(candidates.length,24);i+=3){
+      if(!isCurrent())return;
+      const batch=candidates.slice(i,Math.min(i+3,24));
+      const rows=await Promise.all(batch.map(async r=>{const zh=await translate(r.definition);return {...r,zh};}));
+      if(!isCurrent())return;done+=batch.length;onBatch(rows,done,candidates.length);
+    }
+  }
+  function contextMarkup(rows,done,total){
+    const valid=rows.filter(r=>r.zh);
+    const groups=new Map();for(const r of valid){if(!groups.has(r.pos))groups.set(r.pos,[]);groups.get(r.pos).push(r);}
+    return `<div class="context-heading"><strong>各義項中文解釋</strong><span class="hint">依英文原義逐項翻譯</span></div>`+
+      [...groups].map(([pos,rs])=>`<div class="meaning-group"><h4>${esc(posLabel(pos))}</h4><ol class="meaning-list">${rs.map(r=>`<li>${esc(r.zh)}<small lang="en">${esc(r.definition)}</small></li>`).join("")}</ol></div>`).join("")+
+      (done<Math.min(total,24)?'<p class="hint">正在補查其他義項…</p>':!valid.length?'<p class="hint">暫無可用的義項翻譯。</p>':"")+
+      (done>=Math.min(total,24)&&total>24?'<p class="hint">為控制免費翻譯用量，先顯示最多 24 個義項；其餘請參考英文釋義。</p>':"")+
+      (done>=Math.min(total,24)&&rows.some(r=>!r.zh)?'<p class="hint">部分義項未能取得翻譯，請參考英文釋義。</p>':"");
+  }
   function meaningMarkup(groups) {
     const manual=state.currentItem?.manualMeanings;
     if(Array.isArray(manual)&&manual.length)return `<ol class="meaning-list">${manual.map(t=>`<li>${esc(t)}</li>`).join("")}</ol>`;
     if(!groups.length)return '<p class="hint">目前沒有取得符合篩選條件的中文詞義，可參考下方英文釋義或自行補充。</p>';
     const buckets=new Map();for(const g of groups){if(!buckets.has(g.pos))buckets.set(g.pos,[]);buckets.get(g.pos).push(g);}
-    return [...buckets].map(([pos,rows])=>`<div class="meaning-group"><h4>${esc(posLabel(pos))}</h4><ol class="meaning-list">${rows.map(g=>`<li><span>${g.terms.map(esc).join("、")}</span>${g.sense?`<small lang="en">${esc(g.sense)}</small>`:""}${g.source==="machine"?'<small>自動翻譯參考</small>':""}</li>`).join("")}</ol></div>`).join("");
+    return [...buckets].map(([pos,rows])=>`<div class="meaning-group"><h4>${esc(posLabel(pos))}</h4><ol class="meaning-list">${rows.map(g=>`<li><span>${g.terms.map(esc).join("、")}</span>${g.sense?`<small lang="en">${esc(g.sense)}</small>`:""}${g.source==="machine"?'<small>自動翻譯參考</small>':g.source==="zhwiki"?'<small>中文維基詞典</small>':""}</li>`).join("")}</ol></div>`).join("");
   }
   function renderResult(entry, translations, query) {
     const entries = entry.entries || [];
@@ -215,7 +264,7 @@
       <div class="pron-grid">
         ${pronunciationCard(entry,"UK")}${pronunciationCard(entry,"US")}
       </div>
-      <div class="translation"><div class="section-heading meaning-heading"><strong>中文意思</strong>${state.currentItem?'<button id="editMeanings" class="small-btn" type="button">編輯</button>':""}</div><div id="meaningContent">${meaningMarkup(translations)}</div></div>`;
+      <div class="translation"><div class="section-heading meaning-heading"><strong>中文意思</strong>${state.currentItem?'<button id="editMeanings" class="small-btn" type="button">編輯</button>':""}</div><div id="meaningContent">${meaningMarkup(translations)}</div><div id="contextMeanings"></div></div>`;
     if (!senses.length) html += '<p class="hint">沒有找到可顯示的詞性與釋義。</p>';
     senses.forEach(group => {
       html += `<div class="meaning"><h4>${esc(group.pos || "詞性未標示")}</h4>`;
@@ -234,7 +283,7 @@
       html += "</div>";
     });
     html += `<section id="collocations"></section>`;
-    html += `<p class="source-note">詞典資料來源：Wiktionary（CC BY-SA 4.0）。自訂搭配例句可能取自 Tatoeba、詞典或 句型練習。部分詞條可能缺少音標、音檔、中文翻譯或例句。<br><a href="https://en.wiktionary.org/wiki/${encodeURIComponent(query.replaceAll(" ","_"))}" target="_blank" rel="noopener noreferrer">查看原始詞條</a></p>`;
+    html += `<p class="source-note">詞典資料來源：Wiktionary（CC BY-SA 4.0，含中英文版本）。自訂搭配例句可能取自 Tatoeba、詞典或 句型練習。部分詞條可能缺少音標、音檔、中文翻譯或例句。<br><a href="https://en.wiktionary.org/wiki/${encodeURIComponent(query.replaceAll(" ","_"))}" target="_blank" rel="noopener noreferrer">查看英文原始詞條</a> · <a href="https://zh.wiktionary.org/wiki/${encodeURIComponent(query.replaceAll(" ","_"))}" target="_blank" rel="noopener noreferrer">中文維基詞典</a></p>`;
     $("result").innerHTML = html;
     $("result").classList.remove("hidden");
     renderCollocations();
@@ -257,6 +306,51 @@
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       return await r.json();
     } finally { clearTimeout(timer); }
+  }
+  async function wikiDocument(lang, query) {
+    const params=new URLSearchParams({action:"parse",page:query,prop:"text",format:"json",formatversion:"2",redirects:"1",origin:"*"});
+    if(lang==="zh")params.set("variant","zh-hant");
+    const data=await json(`https://${lang}.wiktionary.org/w/api.php?${params}`);
+    if(typeof data.parse?.text!=="string")return null;
+    return new DOMParser().parseFromString(data.parse.text,"text/html");
+  }
+  function wikiEnglishBlocks(doc,lang) {
+    if(!doc)return [];
+    const root=doc.querySelector(".mw-parser-output") || doc.body;
+    let english=false,heading="";const blocks=[];
+    for(const node of root.children){
+      const h=node.matches("h2,h3,h4,h5,h6")?node:node.querySelector(":scope > h2,:scope > h3,:scope > h4,:scope > h5,:scope > h6");
+      if(h){const title=clean((h.querySelector(".mw-headline") || h).textContent).replace(/\[.*?\]/g,"").trim();
+        if(h.tagName==="H2"){english=lang==="en"?title==="English":/^(英語|英语|英文)$/.test(title);heading="";}
+        else heading=title;
+      }else if(english)blocks.push({node,heading});
+    }
+    return blocks;
+  }
+  function wikiPronunciations(doc){
+    const out=[];
+    for(const {node,heading} of wikiEnglishBlocks(doc,"en")){
+      if(!/^Pronunciation(?: \d+)?$/i.test(heading))continue;
+      for(const ipa of node.querySelectorAll(".IPA")){
+        const li=ipa.closest("li") || ipa.parentElement;
+        // Read only the label before the phonetic string, never an unrelated accent below it.
+        const prefix=li.textContent.split(ipa.textContent)[0];
+        const accents=[...prefix.matchAll(/\(([^()]+)\)/g)].flatMap(m=>m[1].split(/[,;]/).map(clean));
+        if(accents.length && normalizeIPA(ipa.textContent))out.push({ipa:ipa.textContent,accents});
+      }
+    }return out;
+  }
+  function wikiChineseMeanings(doc,query){
+    const out=[];const posNames={"動詞":"verb","动词":"verb","名詞":"noun","名词":"noun","形容詞":"adjective","形容词":"adjective","副詞":"adverb","副词":"adverb","介詞":"preposition","介词":"preposition","代詞":"pronoun","代词":"pronoun","連詞":"conjunction","连词":"conjunction","片語":"phrase","短語":"phrase"};
+    for(const {node,heading} of wikiEnglishBlocks(doc,"zh")){
+      const pos=posNames[heading.replace(/\s+\d+$/,"" )];
+      const previous=node.previousElementSibling;
+      const afterHeadword=previous?.matches("p") && [...previous.querySelectorAll("b,strong")].some(b=>normalize(b.textContent)===normalize(query));
+      if(!pos && heading && !/^(釋義|释义|解釋|解释|詞義|词义)$/.test(heading) && !afterHeadword)continue;
+      if(!node.matches("ol"))continue;
+      for(const li of node.children){if(li.tagName!=="LI")continue;const copy=li.cloneNode(true);copy.querySelectorAll("ul,ol,dl,table,sup,.reference,.quotation,.example").forEach(x=>x.remove());
+        const terms=conciseTerms(copy.textContent);if(terms.length)out.push({pos:pos||"unknown",sense:"",terms,source:"zhwiki"});}
+    }return out;
   }
   const translationCache = new Map();
   async function translate(text) {
@@ -313,34 +407,44 @@
     try {
       if (autoSave) { await saveData(); renderLists(); }
       const path=encodeURIComponent(query.replaceAll("’","'"));
-      const [wordData,transData]=await Promise.all([json(`${API}/entries/en/${path}`).catch(()=>null),json(`${API}/translations/en/${path}`).catch(()=>null)]);
+      const [wordData,transData,secondary,enWiki,zhWiki]=await Promise.all([
+        json(`${API}/entries/en/${path}`).catch(()=>null),json(`${API}/translations/en/${path}`).catch(()=>null),
+        json(`https://api.dictionaryapi.dev/api/v2/entries/en/${path}`).catch(()=>null),
+        wikiDocument("en",query).catch(()=>null),wikiDocument("zh",query).catch(()=>null)]);
       if (lookupId!==state.lookupId) return;
       state.currentEntry=wordData || {entries:[]};
-      if (!recordingsFor(state.currentEntry,"UK").length || !recordingsFor(state.currentEntry,"US").length) {
-        const secondary=await json(`https://api.dictionaryapi.dev/api/v2/entries/en/${path}`).catch(()=>null);
-        if (lookupId!==state.lookupId) return;
-        state.currentEntry.audioFallback=Array.isArray(secondary)?secondary.flatMap(e=>e.phonetics || []):[];
-      }
-      let meanings=translationFor(transData);
-      // Do not blend machine-translated English definitions into the headword meanings.
-      // A short standalone translation is a last resort, clearly distinguished from dictionary data.
+      // If primary dictionary is unavailable, use the secondary definitions as well as its audio.
+      if(!state.currentEntry.entries?.length && Array.isArray(secondary))state.currentEntry.entries=secondary.map(e=>({partsOfSpeech:(e.meanings||[]).map(m=>({partOfSpeech:m.partOfSpeech,senses:(m.definitions||[]).map(d=>({definition:d.definition,examples:d.example?[d.example]:[]})),relations:{synonyms:m.synonyms||[],antonyms:m.antonyms||[]}}))}));
+      state.currentEntry.audioFallback=Array.isArray(secondary)?secondary.flatMap(e=>e.phonetics || []):[];
+      try{state.currentEntry.wikiIPA=wikiPronunciations(enWiki);}catch{state.currentEntry.wikiIPA=[];}
+      let zhMeanings=[];try{zhMeanings=wikiChineseMeanings(zhWiki,query);}catch{}
+      let meanings=mergeMeanings(translationFor(transData),zhMeanings);
       if(!meanings.length) {
         const terms=conciseTerms(await translate(query));
         if(terms.length)meanings=[{pos:"unknown",sense:"",terms,source:"machine"}];
       }
       if (lookupId!==state.lookupId) return;
-      if (item && !Array.isArray(item.collocations)) {
-        item.collocations=defaultRows(state.currentEntry,query);
+      const entry=state.currentEntry;
+      const newRows=item && !Array.isArray(item.collocations);
+      if(newRows)item.collocations=defaultRows(entry,query);
+      renderResult(entry,meanings,query);
+      const candidates=senseCandidates(entry),contextRows=[];
+      if(candidates.length){
+        $("contextMeanings").innerHTML=contextMarkup([],0,candidates.length);
+        // Context translations run separately from the initial result and never overwrite manual edits.
+        contextualMeanings(entry,(rows,done,total)=>{contextRows.push(...rows);const host=$("contextMeanings");if(host)host.innerHTML=contextMarkup(contextRows,done,total);},()=>lookupId===state.lookupId).catch(()=>{});
+      }
+      if (newRows) {
         for (const row of item.collocations) {
-          if (!row.examples.length) { const ex=await exampleFor(row.phrase); if (ex) row.examples.push(ex); }
-          if (!row.zh) row.zh=await translate(row.phrase);
+          if (!row.examples.length) { const ex=await exampleFor(row.phrase); if (ex && item.collocations.includes(row) && !row.examples.length) row.examples.push(ex); }
+          if (!row.zh) {const zh=await translate(row.phrase); if(item.collocations.includes(row)&&!row.zh)row.zh=zh;}
           if (lookupId!==state.lookupId) return;
         }
         await saveData();
       }
       if (lookupId!==state.lookupId) return;
-      renderResult(state.currentEntry,meanings,query);
-      if (!wordData) $("result").insertAdjacentHTML("afterbegin",'<p class="hint">目前無法取得詞典詞條，仍可查看與編輯自訂搭配詞。</p>');
+      renderCollocations();
+      if (!wordData && !state.currentEntry.entries.length) $("result").insertAdjacentHTML("afterbegin",'<p class="hint">目前無法取得詞典詞條，仍可查看與編輯自訂搭配詞。</p>');
     } catch(err) {
       if (lookupId===state.lookupId) { showError("查詢或儲存失敗，請重試。"); $("result").insertAdjacentHTML("beforeend",'<section id="collocations"></section>'); renderCollocations(); }
     } finally {

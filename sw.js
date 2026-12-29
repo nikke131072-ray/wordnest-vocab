@@ -1,18 +1,20 @@
-const CACHE = "wordnest-shell-v5";
-const CORE = ["./", "./index.html", "./styles.css", "./app.js", "./han-conversion.js", "./manifest.webmanifest", "./icons/icon-192.png", "./icons/icon-512.png"];
+const CACHE = "wordnest-shell-v6";
+const CORE = ["./", "./index.html", "./styles.css?v=6", "./app.js?v=6", "./han-conversion.js?v=6", "./manifest.webmanifest", "./icons/icon-192.png", "./icons/icon-512.png"];
 self.addEventListener("install", event => {
-  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(CORE)));
-  self.skipWaiting();
+  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(CORE.map(url=>new Request(url,{cache:"reload"})))).then(()=>self.skipWaiting()));
 });
 self.addEventListener("activate", event => {
-  event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k.startsWith("wordnest-shell-") && k !== CACHE).map(k => caches.delete(k)))));
-  self.clients.claim();
+  event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k.startsWith("wordnest-shell-") && k !== CACHE).map(k => caches.delete(k)))).then(()=>self.clients.claim()));
 });
 self.addEventListener("fetch", event => {
   const url = new URL(event.request.url);
-  if (url.origin === self.location.origin && event.request.method === "GET") {
-    event.respondWith(caches.match(event.request).then(cached => cached || fetch(event.request).then(response => {
-      const copy = response.clone(); caches.open(CACHE).then(cache => cache.put(event.request, copy)); return response;
-    })));
+  if (url.origin !== self.location.origin || event.request.method !== "GET") return;
+  if(event.request.mode === "navigate"){
+    event.respondWith(fetch(event.request,{cache:"no-cache"}).then(async response=>{
+      if(response.ok){const cache=await caches.open(CACHE);await cache.put(event.request,response.clone());}
+      return response;
+    }).catch(async()=>await caches.match(event.request)||await caches.match("./index.html")||Response.error()));
+  }else if(CORE.some(path=>new URL(path,self.registration.scope).href===url.href)){
+    event.respondWith(caches.open(CACHE).then(async cache=>await cache.match(event.request)||fetch(event.request)));
   }
 });
